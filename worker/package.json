@@ -1,0 +1,13 @@
+{
+  "name": "pertono-website-worker",
+  "private": true,
+  "type": "module",
+  "description": "Deploy-Werkzeug für pertono.com, getrennt vom Astro-Build: Der Job mit dem Cloudflare-Token installiert nur das hier.",
+  "scripts": {
+    "test": "node --test index.test.mjs",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.1"
+  }
+}

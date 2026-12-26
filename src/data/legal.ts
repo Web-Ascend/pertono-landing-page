@@ -94,7 +94,7 @@ export const processors = {
   /**
    * Brevo (Brevo SAS, Paris — EU-Anbieter mit EU-Datenhaltung). Account und
    * Versand-Subdomain send.pertono.com sind eingerichtet (DKIM/SPF/DMARC
-   * bei Checkdomain); das Backend stellt von MockEmailSender auf Brevo um.
+   * in der DNS-Zone von pertono.com); das Backend stellt von MockEmailSender auf Brevo um.
    */
   email: "Brevo",
   /**
@@ -107,11 +107,14 @@ export const processors = {
    */
   captcha: "Cloudflare, Inc. (USA)",
   /**
-   * Webspace für pertono.com und app.pertono.com. Belegt durch die beiden
-   * Deploy-Workflows ("Deploy to Checkdomain" hier, "Deploy web to Checkdomain"
-   * im pertono-Repo), die per SFTP auf denselben Webspace spiegeln.
+   * Auslieferung von pertono.com, app.pertono.com und help.pertono.com über
+   * Cloudflare Workers, und die DNS der Domain. Belegt durch die Workflows
+   * "Deploy to Cloudflare" hier und in pertono-help und "Deploy web to
+   * Cloudflare" im pertono-Repo. Bis dahin lag alles auf dem Webspace von
+   * Checkdomain. Vereinsdaten laufen nicht über diesen Weg: Die App spricht
+   * direkt mit Supabase.
    */
-  webHost: "Checkdomain",
+  webHost: "Cloudflare, Inc. (USA)",
   /**
    * Server der Besucherstatistik insights.pertono.com: Plausible Community
    * Edition, selbst betrieben (Antwort von /api/health nennt postgres und
@@ -166,7 +169,7 @@ export const dataLocation = {
 };
 
 /** "Stand"-Datum der Datenschutzerklärung. */
-export const lastUpdated = "6. November 2026";
+export const lastUpdated = "26. Dezember 2026";
 
 const allValues = [
   ...Object.values(provider),

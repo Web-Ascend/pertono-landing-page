@@ -85,7 +85,8 @@ npm run preview  # dist/ lokal ansehen
 [`.github/workflows/pr-check.yml`](.github/workflows/pr-check.yml) führt bei
 jedem Pull Request auf `main` `npm ci`, `npm run check` und `npm run build`
 aus — dieselben Befehle in derselben Reihenfolge wie der Deploy, nur vor dem
-Merge statt danach. Der Job hat weder Secrets noch ein Environment und lädt
+Merge statt danach. Dazu die Tests des Workers und `worker/smoke.sh` gegen die
+lokal laufende Fassung. Der Job hat weder Secrets noch ein Environment und lädt
 nichts hoch, ist also auch für einen Pull Request aus einem Fork unbedenklich.
 Seine Wirkung hängt an einem Ruleset für `main`, das es noch nicht gibt
 (Stand Audit 2026-10-22: `main` ungeschützt, ein direkter Push deployt sofort):
@@ -93,56 +94,56 @@ erst mit *Pull Request erforderlich*, dem Job `check` als *Required Status
 Check* und verbotenem Force-Push kommt kein Branch mehr nach `main`, dessen
 Build bricht. Einrichtung unter *Settings → Rules → Rulesets*.
 
-## Deployment: Checkdomain per SFTP
+## Deployment: Cloudflare Worker
 
-`pertono.com` liegt bei Checkdomain. Der Workflow
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) baut bei jedem
-Push auf `main` die Site und spiegelt `dist/` per `lftp` über SFTP in das
-Dokumentverzeichnis von `pertono.com` — modelliert nach dem Deploy der
-lets-rave Landing Page, die ebenfalls dort hostet. (Abweichungen: Astro-Build
-vor dem Upload, GitHub-gehosteter Runner statt self-hosted, weil dieses Repo
-öffentlich ist, und der Zielpfad als Secret statt im Klartext.)
+Der Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+baut bei jedem Push auf `main` die Site und deployt sie mit `wrangler`:
 
-**Jede Seite liegt in `dist/` als `index.php`, nicht als `index.html`.** Die
-Seite bleibt statisch und ohne eigenes Client-JavaScript (einziges Skript: das
-selbst betriebene Plausible von `insights.pertono.com`): `scripts/wrap-php.mjs` setzt
-nach `astro build` vor jede Seite einen PHP-Vorspann, der nur die
-Security-Header setzt und dann das HTML ausgibt. Grund: Beim Hoster steht nginx
-vor Apache und liefert vorhandene `.html`-Dateien direkt aus, ohne Apache und
-damit ohne die Header aus `public/.htaccess` (gemessen am 2. September 2026:
-`pertono.com/` trug keinen davon). Eine `.php`-Datei geht immer durch Apache.
-Die Werte im Vorspann liest der Build aus `public/.htaccess`, dort und nur dort
-werden Header gepflegt; die URLs ändern sich nicht. Der Deploy bricht ab, wenn
-`https://pertono.com/` ohne CSP, HSTS, X-Frame-Options oder
-X-Content-Type-Options antwortet. Lokal ansehen: `npm run build && php -S
-localhost:8080 -t dist`.
+| Worker | Route | Aufgabe |
+| --- | --- | --- |
+| `pertono-website` ([`worker/wrangler.jsonc`](worker/wrangler.jsonc)) | `pertono.com/*` | `dist/` als statische Assets; [`worker/index.mjs`](worker/index.mjs) läuft nur für `/einladung/…` und die alten Sprachpfade |
+| `pertono-www` ([`worker/www/`](worker/www/)) | `www.pertono.com/*` | 301 auf `pertono.com` |
+
+**Header stehen in [`public/_headers`](public/_headers)** und nur dort.
+Weiterleitungen setzen ihre selbst, denn `_headers` gilt nicht für Antworten aus
+einem Script.
+
+Der Job mit dem Cloudflare-Token installiert nur `wrangler` aus der eigenen
+Lockfile in `worker/`, nicht die Pakete des Astro-Builds. Danach prüft
+[`worker/smoke.sh`](worker/smoke.sh) erst die workers.dev-Adresse, dann
+`pertono.com`: Seiten Byte für Byte wie gebaut, jeder Security-Header genau
+einmal, 404, Deeplinks. Lokal geht dasselbe mit:
+
+```sh
+npm run build
+cd worker && npm ci --ignore-scripts && npx wrangler dev
+./smoke.sh http://localhost:8787   # in einem zweiten Terminal
+```
 
 ### Einmalige Einrichtung
 
-1. **Environment anlegen:** *Settings → Environments → New environment* →
-   `production`. Unter *Deployment branches* auf **Selected branches** stellen
-   und nur `main` erlauben — so kommt kein Workflow auf einem Seitenbranch an
-   die Zugangsdaten heran (das Repo ist öffentlich).
-2. **Environment-Secrets** in `production` anlegen (die Werte stehen im
-   Checkdomain-Panel unter den SFTP-Zugangsdaten; gleiche Namen wie bei
-   lets-rave):
+1. **Zone `pertono.com` bei Cloudflare:** SSL/TLS auf „Full (strict)“, „Always
+   Use HTTPS“ an. **Aus** bleiben „Email Address Obfuscation“ (ersetzt die
+   Adressen im Impressum), „Web Analytics“ mit automatischer Einbindung und
+   „Rocket Loader“ (schreiben Skripte in die Seiten, die die CSP blockt). Der
+   Deploy merkt es, wenn eine davon an ist.
+2. **DNS:** `pertono.com` und `www` mit Proxy (orange Wolke). Ohne Proxy
+   greifen die Routen nicht.
+3. **Environment `production`** (*Settings → Environments*), *Deployment
+   branches* nur `main` (das Repo ist öffentlich), mit den Secrets:
 
    | Secret | Inhalt |
    | --- | --- |
-   | `SFTP_HOST` | SFTP-Host des Pakets, z. B. `hostNNN.checkdomain.de` |
-   | `SFTP_PORT` | SFTP-Port (bei Checkdomain üblicherweise `22`) |
-   | `SFTP_USER` | SFTP-Benutzer |
-   | `SFTP_PASSWORD` | SFTP-Passwort |
-   | `SFTP_REMOTE_PATH` | Absoluter Pfad zum Dokumentverzeichnis von `pertono.com`, z. B. `/var/www/vhosts/<paket>.checkdomain.de/pertono.com` |
-   | `SFTP_KNOWN_HOSTS` | Ausgabe von `ssh-keyscan -p <SFTP_PORT> <SFTP_HOST>` — aktiviert die Host-Key-Verifikation (ohne läuft der Deploy mit Warnung) |
+   | `CLOUDFLARE_API_TOKEN` | API-Token mit „Workers Scripts: Edit“ (Konto) und „Workers Routes: Edit“ (nur Zone `pertono.com`). Fehlt er, wird der Deploy mit einem Hinweis übersprungen. |
+   | `CLOUDFLARE_ACCOUNT_ID` | Konto-ID aus dem Cloudflare-Dashboard |
 
-3. **SSL:** Im Checkdomain-Panel Let's Encrypt für `pertono.com` aktivieren,
-   falls noch nicht geschehen (HTTPS ist Pflicht für die Play-Console-URL).
-   Server-seitige Dotfiles wie `.well-known` rührt der Mirror nicht an —
-   einzige Ausnahme ist die `.htaccess`: [`public/.htaccess`](public/.htaccess)
-   wird nach dem Mirror separat hochgeladen und ersetzt die alte des Hosters
-   (die `/` auf die gelöschte `/de/`-Site umleitete).
-4. Push auf `main` — oder den Workflow im Actions-Tab manuell starten.
+4. **Erster Deploy**, solange die DNS-Einträge noch ohne Proxy laufen:
+   Workflow von Hand starten, „Live-Domain prüfen“ **aus**. Die Site unter der
+   workers.dev-Adresse ansehen, die Einträge auf Proxy stellen, den Workflow
+   noch einmal mit der Prüfung laufen lassen.
+
+**Zurück auf den vorigen Stand:** Dashboard → Workers → `pertono-website` →
+Deployments → „Rollback“, oder den Commit auf `main` zurücknehmen.
 
 ## App-Deeplinks (Einladungslinks)
 
@@ -153,16 +154,14 @@ Dieser Pfad gehört der App, nicht der Landing Page:
   Betriebssystem-Ebene ab und öffnet die App direkt — der Server wird nie
   erreicht. Das setzt die Domain-Verifizierung über die beiden Dateien in
   [`public/.well-known/`](public/.well-known/) voraus.
-- **Keine App:** eine `RewriteRule` in [`public/.htaccess`](public/.htaccess)
-  leitet mit `302` auf `https://app.pertono.com/?invite=<Code>` weiter (Code als
+- **Keine App:** [`worker/index.mjs`](worker/index.mjs) leitet mit `302` auf `https://app.pertono.com/?invite=<Code>` weiter (Code als
   Query, weil ein `#`-Fragment einen Redirect nicht zuverlässig überlebt); die
   Web-App löst den Code dort ein.
 
-Beide `.well-known`-Dateien sind — wie die `.htaccess` — Dotfiles, die der
-Mirror ausschließt. Der Deploy lädt sie per separatem `put` hoch und **prüft im
-Anschluss per `curl` gegen die Live-Site**, dass sie erreichbar sind, den
-richtigen Content-Type haben und der Redirect den Code trägt. Ein grüner Deploy
-mit totem Deeplink ist damit ausgeschlossen.
+Den Content-Type der endungslosen `apple-app-site-association` setzt
+`public/_headers`. Der Deploy **prüft im Anschluss gegen die Live-Site**, dass
+beide Dateien erreichbar sind, den richtigen Content-Type haben und der Redirect
+den Code trägt. Ein grüner Deploy mit totem Deeplink ist damit ausgeschlossen.
 
 **Zwei Werte müssen noch eingetragen werden** (Platzhalter im Code, CI warnt
 solange sie stehen):
@@ -173,9 +172,7 @@ solange sie stehen):
 | `public/.well-known/apple-app-site-association` | `REPLACE_WITH_APPLE_TEAM_ID` | Apple **Team ID** (10 Zeichen); die AASA ist bis dahin vorbereitet, aber dormant |
 
 Bis der Fingerprint stimmt, schlägt Androids Verifizierung bewusst geschlossen
-fehl — der Link öffnet dann im Browser, was ohnehin der Fallback ist. Die
-`ForceType`-Regel für die endungslose AASA prüft der Deploy nur als Warnung, weil
-iOS noch nicht ausgeliefert wird; vor dem iOS-Start muss sie grün sein.
+fehl — der Link öffnet dann im Browser, was ohnehin der Fallback ist.
 
 ## Danach: Google Play Console
 

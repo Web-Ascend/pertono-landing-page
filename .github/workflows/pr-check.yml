@@ -1,11 +1,11 @@
 name: PR Check
 
 # Läuft bei jedem Pull Request auf main: dieselben zwei Befehle, die deploy.yml
-# vor dem Upload ausführt — nur eben vorher.
+# vor dem Upload ausführt — nur eben vorher. Dazu die Tests des Workers und ein
+# Rauchtest gegen die lokal laufende Fassung.
 #
 # Der Anlass: `npm run check` und `npm run build` standen bisher ausschließlich
-# in deploy.yml, also HINTER dem Merge und unmittelbar vor einem lftp-Mirror,
-# der bereits Dateien auf den Webspace schreibt. Ein Build, der bricht, fiel
+# in deploy.yml, also HINTER dem Merge und unmittelbar vor der Auslieferung. Ein Build, der bricht, fiel
 # damit erst auf, als main schon kaputt war. `npm run check` ist hier ein
 # echter Check und keine Formalie: die Ratgeber und Vergleiche sind
 # Content-Collections mit Schema (src/content.config.ts), eine zu lange
@@ -32,8 +32,7 @@ permissions:
   contents: read
 
 # Eine Prüfung je Pull Request. Anders als beim Deploy wird ein laufender Job
-# hier sehr wohl abgebrochen: er spiegelt nichts, es gibt also keinen halben
-# Zustand zu hinterlassen, und das Urteil über einen überholten Commit
+# hier sehr wohl abgebrochen: er liefert nichts aus, und das Urteil über einen überholten Commit
 # interessiert niemanden mehr.
 concurrency:
   group: pr-check-${{ github.ref }}
@@ -67,6 +66,22 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Der Worker mit dem, was gerade gebaut wurde: Weiterleitungen, Header,
+      # Deeplinks, 404. `wrangler dev` läuft lokal und braucht keine
+      # Zugangsdaten; `--dry-run` liest beide Konfigurationen ohne Upload.
+      - name: Worker testen
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npx --no-install wrangler deploy --dry-run
+          npx --no-install wrangler deploy --dry-run -c www/wrangler.jsonc
+          npx --no-install wrangler dev --port 8787 > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://localhost:8787/ && break; sleep 1; done
+          ./smoke.sh http://localhost:8787 || { cat "$RUNNER_TEMP/wrangler.log"; exit 1; }
 
       # Nur ein Hinweis im Log, kein Blocker (Audit 2026-10, LP2-6): Die
       # Abhängigkeiten sind reines Build-Werkzeug, die ausgelieferte Site
