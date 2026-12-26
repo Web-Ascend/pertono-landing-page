@@ -12,7 +12,7 @@ import sitemap from "@astrojs/sitemap";
  * eine Sitemap.
  *
  * `site` muss der echte Origin sein — Sitemap-Einträge und Canonical-URLs
- * werden daraus gebaut. Gehostet wird bei Checkdomain (siehe
+ * werden daraus gebaut. Ausgeliefert wird über Cloudflare (siehe
  * .github/workflows/deploy.yml), deshalb ist `base` schlicht `/`.
  */
 export default defineConfig({

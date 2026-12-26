@@ -31,3 +31,6 @@ dump*.sql
 latest_dump*.sql
 *.dump
 *.backup
+
+# Lokaler Stand von wrangler
+.wrangler/

@@ -1,0 +1,27 @@
+// Cloudflare Worker für pertono.com: der Astro-Build als statische Assets,
+// dazu index.mjs für Einladungslinks und alte Sprachpfade.
+// Header: public/_headers. Deploy: .github/workflows/deploy.yml.
+//
+// Die Route greift nur, wenn der DNS-Eintrag über den Proxy läuft (orange
+// Wolke). HTTP → HTTPS übernimmt "Always Use HTTPS" der Zone.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pertono-website",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [{ "pattern": "pertono.com/*", "zone_name": "pertono.com" }],
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/einladung/*", "/de", "/de/*", "/en", "/en/*"],
+    // /preise -> /preise/
+    "html_handling": "auto-trailing-slash",
+    // dist/404.html mit Status 404
+    "not_found_handling": "404-page"
+  },
+  "observability": {
+    "enabled": false
+  }
+}
